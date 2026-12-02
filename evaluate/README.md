@@ -122,7 +122,7 @@ python evaluate/radchest/label_efficiency.py --cache_dir feats/ --probe_dir prob
 ```
 
 RAD-ChestCT cubes must follow the same input contract as CT-RATE (LPS, 1.5 mm, lung-centred 256^3,
-see `docs/PREPROCESSING.md`). A full curve takes a few minutes per entry on CPU.
+see `preprocess/README.md`). A full curve takes a few minutes per entry on CPU.
 
 ### Outputs
 

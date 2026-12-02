@@ -19,7 +19,7 @@ DATA=(--data_csv "$DATA_CSV" --data_root "$DATA_ROOT" --img_col object_id --spli
       --output_dir "$OUT")
 INPUT=(--depth 224 --height 224 --width 224 --channels 1 --patch_size 4 4 4)
 ENCODER=(--variant huge --local_block_type swin --stage3_block_type swin --swin_window_size 7 7 7 --no_prototypes
-         --skip_fine --skip_pool_s3 attention --skip_pool_s2s4 attention --no_ct_type_cond)
+         --skip_fine --skip_pool_s3 attention --skip_pool_s2s4 attention)
 MASKING=(--mask_ratio 0.485 --num_target_blocks 40 --min_block_size_s3 4 4 4 --max_block_size_s3 7 7 7 --buffer_s3 0
          --no_random_fill --anatomy_sampling_prob 0)
 JEPA=(--lambda_s1 0.25 --lambda_s2 0.35 --lambda_s3 0.40 --lambda_s4 0.30 --lambda_region_jepa 0

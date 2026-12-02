@@ -10,6 +10,8 @@ from typing import Any, Dict
 import torch
 import torch.nn.functional as F
 
+from ject.backbone.encoder import fold_ct_type_embedding
+
 
 def _infer_grid_from_tokens(n: int) -> tuple[int, int, int] | None:
     # Only cubic grids can be inferred.
@@ -84,7 +86,9 @@ def load_flexible_checkpoint(model: torch.nn.Module, checkpoint_path: str | Path
         dict with counts of loaded, resized, skipped, missing and unexpected keys.
     """
     checkpoint = torch.load(str(checkpoint_path), map_location="cpu")
-    state = checkpoint.get("model", checkpoint)
+    state = dict(checkpoint.get("model", checkpoint))
+    for k in [k for k in state if k.endswith("ct_type_embed.weight")]:     # tables from earlier code versions
+        fold_ct_type_embedding(state, k[: -len("ct_type_embed.weight")])
     current = model.state_dict()
     loaded = {}
     skipped = []

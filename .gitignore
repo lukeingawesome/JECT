@@ -17,3 +17,7 @@ cache/
 
 # Local files
 local/
+
+# Archives
+*.tar
+*.tar.gz

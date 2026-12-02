@@ -103,7 +103,6 @@ class ModelConfig:
     swin_window_size: Triple = (7, 7, 7)
     mlp_ratio: float = 4.0
     drop: float = 0.0
-    num_ct_types: int = 3            # non-contrast / contrast / ldct (additive embedding)
     # How absolute position enters the encoder. "learned": per-token tables tied to the grid
     # (pos_embed at the s3 entry and pos_embed_s4). "mm_rope": physical-millimeter coordinates, a
     # continuous CoordEmbed3D at the s3 entry plus RoPE in stage-4 attention, so one set of weights
@@ -210,7 +209,6 @@ class DataConfig:
     img_col: str = "object_id"
     split_col: str = "split"
     split: str = "train"
-    ct_type_col: str = "ct_type"    # non-contrast / contrast / ldct map to ids 0 / 1 / 2
     # Fixed general window by default: random windows can hide findings outside the chosen window
     # (e.g. a lung nodule in a mediastinal window), corrupting the text-grounding signal.
     # vary_window=True samples windows randomly.

@@ -33,6 +33,7 @@ with a different count, change `--grad_accum` in the recipe so the effective bat
 | recipe | input | schedule | init |
 |---|---|---|---|
 | `pretrain` | 224³ crops of 1.5 mm, 256³ cubes | 50 epochs, lr 7e-5, batch 4 × accum 4 × 2 GPUs | random |
+| `bridge` | 224³ crops of 1.5 mm, 256³ cubes (CT-RATE train) | 50 epochs, lr 7e-5 with a 1-epoch warm-up, batch 4 × accum 4 × 2 GPUs | random |
 | `cooldown_320` | 320³ crops of 1 mm, 384³ cubes | 10 epochs, lr 2.5e-5, batch 2 × accum 8 × 2 GPUs | full training checkpoint |
 
 The cooldown needs `checkpoint_final.pt` from a pretraining run (student, teacher, decoder and predictors), not an

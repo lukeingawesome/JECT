@@ -1046,7 +1046,6 @@ class JECTModel(nn.Module):
                 anatomy_mask_s3: torch.Tensor | None = None,
                 anatomy_mask_valid: torch.Tensor | None = None,
                 window_id: torch.Tensor | None = None,
-                ct_type_id: torch.Tensor | None = None,
                 region_masks_s3: torch.Tensor | None = None,
                 region_token_ids: torch.Tensor | None = None,
                 region_attn: torch.Tensor | None = None,
@@ -1109,12 +1108,11 @@ class JECTModel(nn.Module):
             c1, c2, c3 = torch.zeros_like(c1), torch.zeros_like(c2), torch.zeros_like(c3)
 
         with torch.no_grad():
-            t_enc = self.target_encoder(volume, window_id=window_id, mask_s1=None,
-                                        ct_type_id=ct_type_id, spacing_mm=spacing_mm)
+            t_enc = self.target_encoder(volume, window_id=window_id, mask_s1=None, spacing_mm=spacing_mm)
             t_dec = self.target_decoder(t_enc)
 
         s_enc = self.student_encoder(volume, window_id=window_id, mask_s1=masks.encoder_mask_s1,
-                                     ct_type_id=ct_type_id, spacing_mm=spacing_mm)
+                                     spacing_mm=spacing_mm)
         s_dec = self.student_decoder(s_enc)
 
         # Feature source for the text heads (weak grounding, MUP), set by text_heads_pass:
@@ -1141,8 +1139,7 @@ class JECTModel(nn.Module):
         elif text_pass == "probe":
             sf_enc, sf_dec = t_enc, t_dec                      # detached EMA target, no encoder gradient
         else:                                                  # "clean" or ("stochastic" & clean step)
-            sf_enc = self.student_encoder(volume, window_id=window_id, mask_s1=None, ct_type_id=ct_type_id,
-                                          spacing_mm=spacing_mm)
+            sf_enc = self.student_encoder(volume, window_id=window_id, mask_s1=None, spacing_mm=spacing_mm)
             sf_dec = self.student_decoder(sf_enc)
 
         # Text tokens for xattn predictors: the chosen utterance (whose region the JEPA mask targets)

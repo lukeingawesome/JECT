@@ -388,11 +388,34 @@ class RopeEncoderBlock3D(nn.Module):
         return x + self.mlp(self.norm2(x))
 
 
+def fold_ct_type_embedding(state_dict: dict, prefix: str = "") -> None:
+    """Remove the CT-type table that checkpoints from earlier code versions carry (`<prefix>ct_type_embed.weight`).
+
+    An all-zero table is dropped. A table whose only non-zero row is the non-contrast row (runs on CT-RATE alone, where
+    every scan has that type) is a constant added after the patch-embedding LayerNorm, so it is folded into that
+    LayerNorm's bias. A table with other non-zero rows came from a model conditioned on mixed CT types and is refused.
+    """
+    key = prefix + "ct_type_embed.weight"
+    if key not in state_dict:
+        return
+    w = state_dict.pop(key)
+    if not bool(torch.isfinite(w).all()):
+        raise RuntimeError(f"{key} contains non-finite values.")
+    if int(torch.count_nonzero(w)) == 0:
+        return
+    if w.shape[0] > 1 and int(torch.count_nonzero(w[1:])) > 0:
+        raise RuntimeError(f"{key} has non-zero rows other than non-contrast: the checkpoint was trained with "
+                           f"CT-type conditioning on mixed scan types, which this code does not support.")
+    bias = prefix + "patch_embed.norm.bias"
+    state_dict[bias] = state_dict[bias] + w[0].to(state_dict[bias].dtype)
+
+
 class DenseSwinUNETREncoder(nn.Module):
     """Hierarchical encoder producing skip features at the s1/s2/s3 grids."""
 
     def __init__(self, config):
         super().__init__()
+        self._register_load_state_dict_pre_hook(lambda sd, prefix, *_: fold_ct_type_embedding(sd, prefix))
         mc = config.model
         pc = config.patch
         self.grid_s1 = pc.grid_size_s1
@@ -403,8 +426,6 @@ class DenseSwinUNETREncoder(nn.Module):
         self.patch_embed = PatchEmbed3D(config.volume.channels, mc.dim_s1, pc.patch_size)
         self.window_embed = nn.Embedding(4, mc.dim_s1)
         nn.init.zeros_(self.window_embed.weight)
-        self.ct_type_embed = nn.Embedding(mc.num_ct_types, mc.dim_s1)
-        nn.init.zeros_(self.ct_type_embed.weight)   # no-op at init, like window_embed
         self.mask_token = nn.Parameter(torch.zeros(1, 1, mc.dim_s1))
         nn.init.trunc_normal_(self.mask_token, std=0.02)
 
@@ -507,7 +528,6 @@ class DenseSwinUNETREncoder(nn.Module):
 
     def forward(self, volume: torch.Tensor, window_id: torch.Tensor | None = None,
                 mask_s1: torch.Tensor | None = None,
-                ct_type_id: torch.Tensor | None = None,
                 spacing_mm: float | torch.Tensor | None = None) -> Dict[str, torch.Tensor]:
         if self.pos_mode != "learned" and spacing_mm is None:
             raise ValueError("pos_mode='mm_rope' requires spacing_mm (mm per voxel); physical "
@@ -515,8 +535,6 @@ class DenseSwinUNETREncoder(nn.Module):
         x = self.patch_embed(volume)                                 # [B, N1, dim_s1]
         if window_id is not None:
             x = x + self.window_embed(window_id).unsqueeze(1)
-        if ct_type_id is not None:
-            x = x + self.ct_type_embed(ct_type_id).unsqueeze(1)
         if mask_s1 is not None:
             x = torch.where(mask_s1.unsqueeze(-1), self.mask_token.to(x.dtype), x)
         p0 = x if self.skip_fine else None

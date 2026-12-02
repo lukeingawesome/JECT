@@ -69,21 +69,6 @@ TOTALSEG_TO_REGION: dict = {}
 
 Triple = Tuple[int, int, int]
 
-# CT-type conditioning ids. Normalizes underscore/hyphen and contrast-phase spelling variants.
-CT_TYPE_MAP = {
-    "non-contrast": 0, "non_contrast": 0, "noncontrast": 0, "nc": 0, "plain": 0,
-    "contrast": 1, "ce": 1, "cect": 1, "arterial": 1, "venous": 1, "delayed": 1,
-    "ldct": 2, "low-dose": 2, "low_dose": 2, "screening": 2,
-}
-
-
-def ct_type_to_id(value) -> int:
-    if value is None:
-        return 0
-    key = str(value).strip().lower()
-    return CT_TYPE_MAP.get(key, 0)
-
-
 ANATOMY_NAME_TO_ID = {
     "background": 0,
     "unknown": 0,
@@ -519,13 +504,9 @@ class StructuredReportCTDataset(Dataset):
             vol = np.clip(vol + np.random.randn(*vol.shape).astype(np.float32) * dc.aug_noise_std, 0.0, 1.0)
         volume = torch.from_numpy(vol.astype(np.float32)).unsqueeze(0)
 
-        ct_col = getattr(self.cfg.data, "ct_type_col", "ct_type")
-        ct_type_id = ct_type_to_id(row[ct_col]) if ct_col in row.index else 0
-
         output: dict = {
             "volume": volume,
             "window_id": torch.tensor(window_id, dtype=torch.long),
-            "ct_type_id": torch.tensor(ct_type_id, dtype=torch.long),
             "text": str(chosen.get("text", "")),
             "anatomy_id": torch.tensor(anatomy_id, dtype=torch.long),
             "utterance_label": str(chosen.get("label", "")),
@@ -739,7 +720,6 @@ def ject_collate_fn(batch: list[dict]) -> dict:
     out = {
         "volume": torch.stack([b["volume"] for b in batch]),
         "window_id": torch.stack([b["window_id"] for b in batch]),
-        "ct_type_id": torch.stack([b["ct_type_id"] for b in batch]),
         "texts": [b["text"] for b in batch],
         "anatomy_id": torch.stack([b["anatomy_id"] for b in batch]),
         "negated": torch.stack([b["negated"] for b in batch]),

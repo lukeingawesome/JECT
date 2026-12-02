@@ -48,10 +48,6 @@ WINDOW_PARAMS = {
 }
 GENERAL_WINDOW_ID = 2
 
-# ct_type to additive embedding index.
-CT_TYPE_MAP = {"non-contrast": 0, "contrast": 1, "ldct": 2}
-DEFAULT_CT_TYPE = 0
-
 
 def _triple(x) -> Triple:
     if isinstance(x, int):
@@ -82,7 +78,6 @@ class EncoderConfig:
     window: Triple = (7, 7, 7)
     mlp_ratio: float = 4.0
     drop: float = 0.0
-    num_ct_types: int = 3
     # Cumulative bottom-up skips of pooled finer features into the s2/s3/s4 stage entries.
     skip_fine: bool = False
     # Pooling for the s3 skip: "maxmean" ([max, mean] cell pools) or "attention" (LocalAttentionPool3D).
@@ -163,7 +158,6 @@ class EncoderConfig:
             window=_triple(model.get("swin_window_size", (7, 7, 7))),
             mlp_ratio=float(model.get("mlp_ratio", 4.0)),
             drop=0.0,                       # no dropout at inference
-            num_ct_types=int(model.get("num_ct_types", 3)),
             skip_fine=bool(model.get("skip_fine", False)),
             skip_pool_s3=str(model.get("skip_pool_s3", "maxmean")),
             skip_pool_s2s4=str(model.get("skip_pool_s2s4", "maxmean")),
@@ -501,7 +495,6 @@ class JECTEncoder(nn.Module):
 
         self.patch_embed = PatchEmbed3D(config.in_channels, d1, config.patch_size)
         self.window_embed = nn.Embedding(4, d1)            # HU-window id (see WINDOW_PARAMS)
-        self.ct_type_embed = nn.Embedding(config.num_ct_types, d1)
         self.mask_token = nn.Parameter(torch.zeros(1, 1, d1))   # pretraining only; unused here
 
         self.stage1 = nn.ModuleList([
@@ -552,7 +545,6 @@ class JECTEncoder(nn.Module):
 
     def trunk(self, volume: torch.Tensor,
               window_id: Optional[torch.Tensor] = None,
-              ct_type_id: Optional[torch.Tensor] = None,
               mask_s1: Optional[torch.Tensor] = None) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Run stages 1-3 and merge3 (with skips), stopping before pos_embed_s4 and stage 4.
 
@@ -566,8 +558,6 @@ class JECTEncoder(nn.Module):
         x = self.patch_embed(volume)
         if window_id is not None:
             x = x + self.window_embed(window_id).unsqueeze(1)
-        if ct_type_id is not None:
-            x = x + self.ct_type_embed(ct_type_id).unsqueeze(1)
         if mask_s1 is not None:
             x = torch.where(mask_s1.unsqueeze(-1), self.mask_token.to(x.dtype), x)
         p0 = x if self.skip_fine else None
@@ -615,20 +605,18 @@ class JECTEncoder(nn.Module):
 
     def forward(self, volume: torch.Tensor,
                 window_id: Optional[torch.Tensor] = None,
-                ct_type_id: Optional[torch.Tensor] = None,
                 mask_s1: Optional[torch.Tensor] = None) -> Dict[str, torch.Tensor]:
         """Encode a volume.
 
         Args:
             volume: [B, 1, D, H, W], HU-windowed to [0, 1] (see ``preprocess``).
             window_id: [B] long, the HU window applied (see WINDOW_PARAMS).
-            ct_type_id: [B] long, optional (see CT_TYPE_MAP).
             mask_s1: [B, N_s1] bool, optional; replaces tokens with the mask token.
 
         Returns:
             dict of token features ``{e1, e2, e3, e4}``, each [B, N_s, C_s].
         """
-        x, e1, e2, e3 = self.trunk(volume, window_id, ct_type_id, mask_s1)
+        x, e1, e2, e3 = self.trunk(volume, window_id, mask_s1)
         x = x + self.pos_embed_s4
         for blk in self.stage4:
             x = blk(x, self.grid_s4)
@@ -685,6 +673,28 @@ def _substate(state: Dict[str, torch.Tensor], prefix: str) -> Dict[str, torch.Te
     return {k[len(p):]: v for k, v in state.items() if k.startswith(p)}
 
 
+def fold_ct_type_embedding(state_dict: dict, prefix: str = "") -> None:
+    """Remove the CT-type table that checkpoints from earlier code versions carry (`<prefix>ct_type_embed.weight`).
+
+    An all-zero table is dropped. A table whose only non-zero row is the non-contrast row (runs on CT-RATE alone, where
+    every scan has that type) is a constant added after the patch-embedding LayerNorm, so it is folded into that
+    LayerNorm's bias. A table with other non-zero rows came from a model conditioned on mixed CT types and is refused.
+    """
+    key = prefix + "ct_type_embed.weight"
+    if key not in state_dict:
+        return
+    w = state_dict.pop(key)
+    if not bool(torch.isfinite(w).all()):
+        raise RuntimeError(f"{key} contains non-finite values.")
+    if int(torch.count_nonzero(w)) == 0:
+        return
+    if w.shape[0] > 1 and int(torch.count_nonzero(w[1:])) > 0:
+        raise RuntimeError(f"{key} has non-zero rows other than non-contrast: the checkpoint was trained with "
+                           f"CT-type conditioning on mixed scan types, which this code does not support.")
+    bias = prefix + "patch_embed.norm.bias"
+    state_dict[bias] = state_dict[bias] + w[0].to(state_dict[bias].dtype)
+
+
 def load_pretrained(checkpoint_path, stream: str = "target", with_decoder: bool = False,
                     map_location: str = "cpu"):
     """Rebuild the encoder (and optionally the dense decoder) from a training checkpoint.
@@ -712,6 +722,7 @@ def load_pretrained(checkpoint_path, stream: str = "target", with_decoder: bool 
     enc_state = _substate(ck["model"], f"{stream}_encoder")
     if not enc_state:
         raise ValueError(f"checkpoint has no '{stream}_encoder.*' weights")
+    fold_ct_type_embedding(enc_state)
     missing, unexpected = encoder.load_state_dict(enc_state, strict=False)
     # `relative_position_index` is a non-persistent buffer rebuilt in __init__.
     missing = [k for k in missing if not k.endswith("relative_position_index")]

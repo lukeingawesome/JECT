@@ -203,7 +203,6 @@
   "--dense_warmup_end",
   "0.02",
   "--skip_pool_s2s4",
-  "attention",
-  "--no_ct_type_cond"
+  "attention"
  ]
 }

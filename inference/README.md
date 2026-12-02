@@ -13,7 +13,7 @@ feature vector per case for each of two readouts.
 ## Input
 
 One `.npz` per case with key `ct`: a raw-HU `int16` cube at 1.5 mm isotropic spacing, 256^3, in the
-layout written by `preprocess/` (see `docs/PREPROCESSING.md`). The script centre-crops 224^3, clips
+layout written by `preprocess/` (see `preprocess/README.md`). The script centre-crops 224^3, clips
 to the general window (-1000 to 1000 HU, window id 2), scales to [0, 1] and passes window id 2 to the
 encoder. Other spacings, cube sizes or orientations run without error but give wrong features.
 

@@ -201,7 +201,6 @@
   "--skip_pool_s3",
   "attention",
   "--skip_pool_s2s4",
-  "attention",
-  "--no_ct_type_cond"
+  "attention"
  ]
 }

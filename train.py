@@ -332,11 +332,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--img_col", default="object_id")
     parser.add_argument("--split_col", default="split")
     parser.add_argument("--split", default="train")
-    parser.add_argument("--no_ct_type_cond", action="store_true",
-                        help="Do not feed the CT-type id to the encoders; the additive CT-type embedding "
-                             "is skipped and not trained.")
-    parser.add_argument("--balance_by", choices=["none", "ct_type", "source"], default="none",
-                        help="Inverse-frequency weighted sampling to equalize the ct_type or source column.")
+    parser.add_argument("--balance_by", choices=["none", "source"], default="none",
+                        help="Inverse-frequency weighted sampling to equalize the source column.")
     parser.add_argument("--vary_window", action="store_true",
                         help="Random HU window per sample (default: fixed general window, which keeps text grounding valid).")
     parser.add_argument("--no_aug_intensity", action="store_true",
@@ -685,7 +682,7 @@ def main():
 
     dataset = StructuredReportCTDataset(cfg)
     world, rank = get_world_size(), get_rank()
-    # Inverse-frequency weighting on a chosen column (ct_type / source) equalizes imbalanced groups.
+    # Inverse-frequency weighting on the source column equalizes imbalanced groups.
     sampler = None
     if args.balance_by != "none" and args.balance_by in dataset.df.columns:
         counts = collections.Counter(dataset.df[args.balance_by].astype(str))
@@ -743,6 +740,10 @@ def main():
     start_epoch, resume_step = 0, 0
     if args.resume:
         rck = torch.load(args.resume, map_location="cpu", weights_only=False)
+        if any(k.endswith("ct_type_embed.weight") for k in rck["model"]):
+            raise SystemExit(f"{args.resume} was saved by an earlier code version with a CT-type input; its optimizer state "
+                             f"does not match this model. Resume it with that version, or start from it with "
+                             f"--init_checkpoint (weights only).")
         raw_model.load_state_dict(rck["model"])                        # exact weights (incl. EMA target)
         optimizer.load_state_dict(rck["optimizer"])
         start_epoch = int(rck.get("epoch", 0))                         # saved as epoch+1, i.e. the next epoch to run
@@ -843,7 +844,6 @@ def main():
 
             volume = batch["volume"].to(device, non_blocking=True)
             window_id = batch["window_id"].to(device, non_blocking=True)
-            ct_type_id = None if args.no_ct_type_cond else batch["ct_type_id"].to(device, non_blocking=True)
             anatomy_id = batch["anatomy_id"].to(device, non_blocking=True)
             anatomy_mask_s3 = batch["anatomy_mask_s3"].to(device, non_blocking=True) if batch["anatomy_mask_s3"] is not None else None
             anatomy_mask_valid = batch["anatomy_mask_valid"].to(device, non_blocking=True) if batch.get("anatomy_mask_valid") is not None else None
@@ -919,7 +919,7 @@ def main():
                 out = model(volume, masks=masks, token_ids=token_ids, attention_mask=attn_mask,
                             anatomy_id=anatomy_id, anatomy_mask_s3=anatomy_mask_s3,
                             anatomy_mask_valid=anatomy_mask_valid,
-                            window_id=window_id, ct_type_id=ct_type_id,
+                            window_id=window_id,
                             region_masks_s3=region_masks_s3, region_token_ids=region_token_ids,
                             region_attn=region_attn, region_valid=region_valid,
                             text_emb_cached=text_emb_cached, region_text_embs=region_text_embs,

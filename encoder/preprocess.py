@@ -29,9 +29,9 @@ import numpy as np
 import torch
 
 try:   # importable as a package module or as a plain script in this directory
-    from .model import CT_TYPE_MAP, DEFAULT_CT_TYPE, GENERAL_WINDOW_ID, WINDOW_PARAMS
+    from .model import GENERAL_WINDOW_ID, WINDOW_PARAMS
 except ImportError:
-    from model import CT_TYPE_MAP, DEFAULT_CT_TYPE, GENERAL_WINDOW_ID, WINDOW_PARAMS
+    from model import GENERAL_WINDOW_ID, WINDOW_PARAMS
 
 Triple = Tuple[int, int, int]
 
@@ -50,15 +50,6 @@ def apply_window(volume_hu: np.ndarray, window_id: int = GENERAL_WINDOW_ID) -> n
     high = p["center"] + p["width"] / 2.0
     out = (volume_hu.astype(np.float32) - low) / (high - low)
     return np.clip(out, 0.0, 1.0)
-
-
-def ct_type_to_id(ct_type) -> int:
-    """Map a ct_type string ('non-contrast' | 'contrast' | 'ldct') to its embedding index."""
-    if ct_type is None:
-        return DEFAULT_CT_TYPE
-    if isinstance(ct_type, (int, np.integer)):
-        return int(ct_type)
-    return CT_TYPE_MAP.get(str(ct_type).strip().lower(), DEFAULT_CT_TYPE)
 
 
 # ---------------------------------------------------------------------------
